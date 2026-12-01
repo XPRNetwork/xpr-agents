@@ -71,6 +71,24 @@ describe('renderMarkdown — attribute injection', () => {
     expect(injected(parse('# ![x" onload="alert(1)](https://e.com/i.png)'))).toEqual([]);
   });
 
+  // Found 2026-12-01: later inline passes rewrote text already placed inside src/alt/href,
+  // so a code span or link there put a tag (and its quotes) inside the attribute.
+  it('does not let a code span or link inside an image or link break out of its attribute', () => {
+    for (const md of [
+      '![`x`](https://e.com/i.png)',
+      '![a](https://e.com/`x` onerror=alert`1` z=)',
+      '![a](https://e.com/[x](https://evil.invalid/))',
+      '[a](https://e.com/`x`)',
+      '[a](https://e.com/**x**)',
+    ]) {
+      expect(injected(parse(md)), md).toEqual([]);
+    }
+  });
+
+  it('ignores NUL characters in the input', () => {
+    expect(injected(parse('\u00000\u0000 `x` [a](https://e.com)'))).toEqual([]);
+  });
+
   it('does not turn non-http schemes into links', () => {
     const host = parse('[click](javascript:alert(1)) ![x](javascript:alert(2)) [d](data:text/html,x)');
     expect(host.querySelector('a')).toBeNull();
@@ -91,6 +109,16 @@ describe('renderMarkdown — still renders legitimate Markdown', () => {
     expect(host.querySelector('code')?.textContent).toBe('code');
     expect(host.querySelector('a')?.getAttribute('href')).toBe('https://e.com');
     expect(host.querySelector('img')?.getAttribute('src')).toBe('https://e.com/p.png');
+    expect(injected(host)).toEqual([]);
+  });
+
+  it('renders code and bold inside a link label, and leaves Markdown inside code alone', () => {
+    const host = parse('[see `cfg` **now**](https://e.com) and `**not bold** [x](https://e.com)`');
+    const a = host.querySelector('a');
+    expect(a?.querySelector('code')?.textContent).toBe('cfg');
+    expect(a?.querySelector('strong')?.textContent).toBe('now');
+    expect(host.querySelectorAll('a')).toHaveLength(1);
+    expect(host.querySelectorAll('code')[1]?.textContent).toBe('**not bold** [x](https://e.com)');
     expect(injected(host)).toEqual([]);
   });
 
