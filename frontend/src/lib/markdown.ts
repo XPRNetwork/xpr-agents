@@ -66,14 +66,29 @@ function escapeHtml(text: string): string {
  * URLs stay entity-escaped inside src/href: `&amp;` in a query string is correct HTML and
  * the browser decodes it. Nothing here un-escapes after the escape pass — that is the step
  * that could turn an escaped quote back into a live one.
+ *
+ * Each element is swapped for a \u0000-delimited placeholder as soon as it is built, so a
+ * later pass never sees (or rewrites) markup inside an earlier one. URLs and alt text may
+ * not contain a placeholder: before this, `![`x`](...)` put a <code> tag inside alt="" and
+ * broke out of the attribute.
  */
 function applyInline(text: string): string {
-  let out = text.replace(/!\[([^\]]*)\]\((https?:\/\/[^)]+)\)/g, (_m, alt, url) =>
-    `<img src="${url}" alt="${alt}" style="max-width:100%;border-radius:8px;margin:8px 0" loading="lazy" />`);
+  const parts: string[] = [];
+  const hold = (html: string) => `\u0000${parts.push(html) - 1}\u0000`;
+
+  let out = text.replace(/\u0000/g, '');
+  out = out.replace(/`([^`]+)`/g, (_m, code) =>
+    hold(`<code style="background:rgb(var(--c-surface-2));padding:1px 4px;border-radius:3px;font-size:0.9em">${code}</code>`));
+  out = out.replace(/!\[([^\]\u0000]*)\]\((https?:\/\/[^)\s\u0000]+)\)/g, (_m, alt, url) =>
+    hold(`<img src="${url}" alt="${alt}" style="max-width:100%;border-radius:8px;margin:8px 0" loading="lazy" />`));
+  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s\u0000]+)\)/g, (_m, label, url) =>
+    hold(`<a href="${url}" target="_blank" rel="noopener noreferrer" style="color:rgb(var(--c-accent));text-decoration:underline">${label.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')}</a>`));
   out = out.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  out = out.replace(/`([^`]+)`/g, '<code style="background:rgb(var(--c-surface-2));padding:1px 4px;border-radius:3px;font-size:0.9em">$1</code>');
-  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, (_m, label, url) =>
-    `<a href="${url}" target="_blank" rel="noopener noreferrer" style="color:rgb(var(--c-accent));text-decoration:underline">${label}</a>`);
+
+  // Placeholders can nest (a code span inside a link label), so restore until none remain.
+  while (out.includes('\u0000')) {
+    out = out.replace(/\u0000(\d+)\u0000/g, (_m, i) => parts[Number(i)]);
+  }
   return out;
 }
 
